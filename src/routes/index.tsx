@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowDown,
   ArrowRight,
@@ -17,9 +18,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import consoleImage from "@/assets/dj-console.png";
-import stageImage from "@/assets/night-stage.png";
-import crowdImage from "@/assets/night-crowd.png";
+import consoleImage from "@/assets/dj-console.webp";
+import stageImage from "@/assets/night-stage.webp";
+import crowdImage from "@/assets/night-crowd.webp";
+import djShashLogo from "@/assets/dj-shash-logo.webp";
+import galleryMedia from "@/lib/gallery-media.json";
 import { buildBookingWhatsAppUrl, type BookingEnquiry } from "@/lib/booking-message";
 
 const navigation = [
@@ -27,6 +30,7 @@ const navigation = [
   { label: "ABOUT", href: "#about" },
   { label: "VENUES", href: "#venues" },
   { label: "EVENTS", href: "#events" },
+  { label: "GALLERY", href: "#gallery" },
   { label: "EXPERIENCE", href: "#experience" },
   { label: "CONTACT", href: "#contact" },
 ];
@@ -76,6 +80,28 @@ const venues = [
   { name: "AND MANY MORE...", location: "Pune and beyond" },
 ];
 
+function barStyle(index: number, count: number): CSSProperties {
+  const envelope = Math.sin(Math.PI * (index + 1) / (count + 1));
+  return {
+    "--bar-height": `${12 + envelope * (26 + (index * 31) % 60)}%`,
+    "--delay": `-${index * 0.13}s`,
+  } as CSSProperties;
+}
+
+function moveWithPointer(event: PointerEvent<HTMLElement>, tilt: boolean) {
+  if (event.pointerType !== "mouse" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const bounds = event.currentTarget.getBoundingClientRect();
+  const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+  const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+  event.currentTarget.style.setProperty("--move-x", tilt ? `${x * 13}deg` : `${x * 12}px`);
+  event.currentTarget.style.setProperty("--move-y", tilt ? `${-y * 13}deg` : `${y * 12}px`);
+}
+
+function resetPointer(event: PointerEvent<HTMLElement>) {
+  event.currentTarget.style.removeProperty("--move-x");
+  event.currentTarget.style.removeProperty("--move-y");
+}
+
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
@@ -98,37 +124,66 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [bookingUrl, setBookingUrl] = useState<string | null>(null);
+  const [galleryType, setGalleryType] = useState<"video" | "image">("video");
+  const [activeVideo, setActiveVideo] = useState<{ src: string; name: string } | null>(null);
+  const photoCount = galleryMedia.filter((item) => item.kind === "image").length;
+  const videoCount = galleryMedia.filter((item) => item.kind === "video").length;
+  const shell = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(() => setIsLoading(false), reducedMotion ? 100 : 950);
     const updateScroll = () => setIsScrolled(window.scrollY > 26);
-    const revealObserver = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            revealObserver.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -7% 0px" },
-    );
-
-    document.querySelectorAll(".reveal").forEach((element) => revealObserver.observe(element));
     window.addEventListener("scroll", updateScroll, { passive: true });
     updateScroll();
 
+    return () => window.removeEventListener("scroll", updateScroll);
+  }, []);
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    setIsLoading(!window.location.hash && window.scrollY < 30);
+    const timer = window.setTimeout(() => setIsLoading(false), 720);
+    let cleanup: (() => void) | undefined;
+    let disposed = false;
+    void import("@/lib/nightlife-motion").then(({ animateNightlife }) => {
+      if (!disposed && shell.current) cleanup = animateNightlife(shell.current);
+    });
     return () => {
+      disposed = true;
       window.clearTimeout(timer);
-      window.removeEventListener("scroll", updateScroll);
-      revealObserver.disconnect();
+      cleanup?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuButton.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!activeVideo) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setActiveVideo(null);
+    }
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [activeVideo]);
 
   function handleBookingSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -153,6 +208,7 @@ function Index() {
   return (
     <div
       className="site-shell"
+      ref={shell}
       onPointerMove={(event) => {
         if (window.matchMedia("(pointer: fine)").matches) {
           event.currentTarget.style.setProperty("--pointer-x", `${event.clientX}px`);
@@ -168,10 +224,9 @@ function Index() {
 
       <header className={`site-header${isScrolled ? " site-header--scrolled" : ""}`}>
         <a className="brand-lockup" href="#home" aria-label="Sachin Chavan home">
-          <span className="brand-monogram">SC</span>
-          <span className="brand-name">SACHIN CHAVAN</span>
+          <img className="brand-logo" src={djShashLogo} alt="DJ Shash" />
         </a>
-        <nav className={`desktop-nav${menuOpen ? " desktop-nav--open" : ""}`} aria-label="Main">
+        <nav id="main-navigation" className={`desktop-nav${menuOpen ? " desktop-nav--open" : ""}`} aria-label="Main">
           {navigation.map((item) => (
             <a key={item.label} href={item.href} onClick={() => setMenuOpen(false)}>
               {item.label}
@@ -180,7 +235,7 @@ function Index() {
         </nav>
         <div className="header-actions">
           <Button asChild className="header-book" size="sm">
-            <a href="#contact">BOOK NOW <ArrowUpRight aria-hidden="true" /></a>
+            <a href="#contact" onClick={() => setMenuOpen(false)}>BOOK NOW <ArrowUpRight aria-hidden="true" /></a>
           </Button>
           <Button
             className="menu-toggle"
@@ -188,6 +243,8 @@ function Index() {
             size="icon"
             aria-label={menuOpen ? "Close navigation" : "Open navigation"}
             aria-expanded={menuOpen}
+            aria-controls="main-navigation"
+            ref={menuButton}
             onClick={() => setMenuOpen((open) => !open)}
           >
             {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
@@ -195,39 +252,36 @@ function Index() {
         </div>
       </header>
 
-      <main
-        onPointerMove={(event) => {
-          if (window.matchMedia("(pointer: fine)").matches) {
-            event.currentTarget.style.setProperty("--pointer-x", `${event.clientX}px`);
-            event.currentTarget.style.setProperty("--pointer-y", `${event.clientY}px`);
-          }
-        }}
-      >
+      <main>
         <section className="hero" id="home" aria-labelledby="hero-title">
           <div className="hero-image" aria-hidden="true"><img src={stageImage} alt="" /></div>
           <div className="hero-shade" aria-hidden="true" />
           <div className="hero-laser hero-laser--one" aria-hidden="true" />
           <div className="hero-laser hero-laser--two" aria-hidden="true" />
           <div className="hero-particles" aria-hidden="true">
-            {Array.from({ length: 14 }, (_, index) => <i key={index} />)}
+            {Array.from({ length: 14 }, (_, index) => (
+              <i style={{ "--x": `${(index * 31) % 94 + 3}%`, "--y": `${(index * 17) % 82 + 8}%`, "--delay": `-${index * 0.4}s` } as CSSProperties} key={index} />
+            ))}
           </div>
-          <div className="hero-content">
+          <motion.div className="hero-content" initial={false}
+            animate={isLoading && !reducedMotion ? { opacity: 0.4, y: 18 } : { opacity: 1, y: 0 }}
+            transition={{ duration: reducedMotion ? 0 : 0.65 }}>
             <p className="eyebrow hero-eyebrow"><span /> DJ ARTIST <span className="eyebrow-divider">—</span> PUNE, INDIA</p>
             <h1 id="hero-title">THE NIGHT<br /><span>IS YOURS.</span></h1>
             <p className="hero-copy">Experience the rhythm. Feel the energy.<br className="desktop-break" /> Create unforgettable memories.</p>
             <div className="hero-actions">
               <Button asChild size="lg" className="hero-button">
-                <a href="#sound">EXPLORE MORE <ArrowRight aria-hidden="true" /></a>
+                <a href="#sound" onPointerMove={(event) => moveWithPointer(event, false)} onPointerLeave={resetPointer}>EXPLORE MORE <ArrowRight aria-hidden="true" /></a>
               </Button>
               <Button asChild size="lg" variant="outline" className="hero-button hero-button--outline">
-                <a href="#contact">BOOK YOUR EVENT</a>
+                <a href="#contact" onPointerMove={(event) => moveWithPointer(event, false)} onPointerLeave={resetPointer}>BOOK YOUR EVENT</a>
               </Button>
             </div>
             <a className="hero-play" href="#sound" aria-label="Explore the sound section">
               <span><Play aria-hidden="true" fill="currentColor" /></span>
               <small>ENTER THE SOUND</small>
             </a>
-          </div>
+          </motion.div>
           <div className="hero-side-note">SACHIN DATTATRAY CHAVAN <span>—</span> LIVE IN THE MOMENT</div>
           <a className="scroll-cue" href="#sound" aria-label="Scroll to the next section">
             <span>SCROLL TO FEEL IT</span><ArrowDown aria-hidden="true" />
@@ -259,7 +313,7 @@ function Index() {
                 <path className="frequency-line frequency-line--front" d="M0 130 C70 130 90 112 145 112 S218 145 278 145 345 106 402 106 475 150 533 150 608 118 664 118 726 130 760 130" />
               </svg>
               <div className="wave-bars" aria-hidden="true">
-                {Array.from({ length: 56 }, (_, index) => <span className={`wave-bar wave-bar-${index % 8}`} key={index} />)}
+                {Array.from({ length: 56 }, (_, index) => <span style={barStyle(index, 56)} key={index} />)}
               </div>
               <span className="frequency-caption">SOUND IS A FEELING</span>
             </div>
@@ -270,7 +324,7 @@ function Index() {
           <div className="artist-grid content-width">
             <div className="artist-visual reveal">
               <div className="artist-photo-frame">
-                <img src={consoleImage} alt="Close-up of DJ controls in vivid blue and violet light" loading="lazy" />
+                <img src={consoleImage} alt="DJ console illuminated in blue and violet light" loading="lazy" />
                 <div className="artist-photo-wash" />
                 <span className="photo-index">SC / 01</span>
               </div>
@@ -297,7 +351,8 @@ function Index() {
             </div>
             <div className="service-grid">
               {services.map((service) => (
-                <a className="service-card reveal" href="#contact" key={service.number}>
+                <a className="service-card reveal" href="#contact" key={service.number}
+                  onPointerMove={(event) => moveWithPointer(event, true)} onPointerLeave={resetPointer}>
                   <div className={`service-photo ${service.imageClass}`}><img src={service.image} alt={service.alt} loading="lazy" /></div>
                   <div className="service-overlay" />
                   <span className="service-number">{service.number}</span>
@@ -328,13 +383,26 @@ function Index() {
                     <h3>{venue.name}</h3>
                     <p>{venue.location}</p>
                   </div>
-                  <ArrowUpRight className="venue-arrow" aria-hidden="true" />
+                  <MapPin className="venue-arrow" aria-hidden="true" />
                 </article>
               ))}
             </div>
           </div>
         </section>
 
+        <section className="gallery-section section-pad" id="gallery" aria-labelledby="gallery-title">
+          <div className="content-width">
+            <div className="section-heading-row reveal"><div><p className="section-kicker"><span>REAL MOMENTS</span> — BEHIND THE DECKS</p><h2 className="section-title section-title--small" id="gallery-title">THE <span>GALLERY.</span></h2></div><p className="section-description">Real moments from the booth, the crowd and beyond.</p></div>
+            <div className="gallery-tabs" role="tablist" aria-label="Gallery media type">
+              <button type="button" role="tab" aria-selected={galleryType === "video"} className={galleryType === "video" ? "is-active" : ""} onClick={() => setGalleryType("video")}>Live clips <span>{videoCount}</span></button>
+              <button type="button" role="tab" aria-selected={galleryType === "image"} className={galleryType === "image" ? "is-active" : ""} onClick={() => setGalleryType("image")}>Photos <span>{photoCount}</span></button>
+            </div>
+            <div className="gallery-grid" role="tabpanel">
+              {galleryMedia.filter((item) => item.kind === galleryType).map((item)=>item.kind==="image" ? <figure className="gallery-card reveal" key={item.src}><img src={item.src} alt={item.name} loading="lazy"/><figcaption>{item.name}</figcaption></figure> : <figure className="gallery-card gallery-video-card reveal" key={item.src} role="button" tabIndex={0} aria-label={`Play ${item.name}`} onClick={() => setActiveVideo({src:item.src,name:item.name})} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setActiveVideo({src:item.src,name:item.name}); } }}><video playsInline muted preload="none" poster={item.poster} aria-hidden="true"><source src={item.src}/></video><span className="gallery-video-play" aria-hidden="true"><Play fill="currentColor" /></span><figcaption>{item.name}</figcaption></figure>)}
+            </div>
+            {activeVideo && <div className="gallery-lightbox" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveVideo(null); }}><section className="gallery-lightbox-panel" role="dialog" aria-modal="true" aria-label={activeVideo.name}><button className="gallery-lightbox-close" type="button" aria-label="Close video" onClick={() => setActiveVideo(null)}><X aria-hidden="true" /></button><video key={activeVideo.src} controls autoPlay playsInline><source src={activeVideo.src}/></video><p>{activeVideo.name}</p></section></div>}
+          </div>
+        </section>
         <section className="experience-section" id="experience" aria-labelledby="experience-title">
           <img className="experience-image" src={crowdImage} alt="Crowd gathered beneath blue and violet event lights" loading="lazy" />
           <div className="experience-shade" />
@@ -342,7 +410,7 @@ function Index() {
             <p className="section-kicker"><span>SECTION 05</span> — THE FEELING</p>
             <h2 className="section-title" id="experience-title">MORE THAN<br /><span>MUSIC.</span></h2>
             <p className="experience-caption">Creating moments that live beyond the music.</p>
-            <div className="sound-bars" aria-hidden="true">{Array.from({ length: 22 }, (_, index) => <i key={index} />)}</div>
+            <div className="sound-bars" aria-hidden="true">{Array.from({ length: 22 }, (_, index) => <i style={barStyle(index, 22)} key={index} />)}</div>
           </div>
           <span className="experience-side-note">FEEL IT. REMEMBER IT.</span>
         </section>
@@ -412,7 +480,7 @@ function Index() {
 
       <footer className="site-footer">
         <div className="footer-main content-width">
-          <a className="footer-brand" href="#home"><span>SC</span><strong>SACHIN CHAVAN</strong><small>DJ ARTIST · PUNE</small></a>
+          <a className="footer-brand" href="#home"><img className="footer-logo" src={djShashLogo} alt="DJ Shash" /><small>DJ ARTIST · PUNE</small></a>
           <p className="footer-tagline">GOOD MUSIC.<br /><span>GREAT ENERGY.</span><br />UNFORGETTABLE NIGHTS.</p>
           <div className="footer-right">
             <nav className="footer-nav" aria-label="Footer">
