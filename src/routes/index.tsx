@@ -105,19 +105,21 @@ function resetPointer(event: PointerEvent<HTMLElement>) {
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Sachin Chavan | DJ Artist & Event Sound in Pune" },
+      { title: "DJ SHASH | DJ Artist & Event Sound in Pune" },
       {
         name: "description",
         content:
           "DJ performances, private celebrations and event experiences with Sachin Dattatray Chavan in Pune, Maharashtra.",
       },
-      { property: "og:title", content: "Sachin Chavan | DJ Artist in Pune" },
+      { property: "og:title", content: "DJ SHASH | DJ Artist in Pune" },
       {
         property: "og:description",
         content: "Experience the rhythm. Feel the energy. Create unforgettable memories.",
       },
       { property: "og:type", content: "website" },
+      { property: "og:image", content: "/dj-shash-logo.webp" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:image", content: "/dj-shash-logo.webp" },
     ],
   }),
   component: Index,
